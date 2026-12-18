@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Pulso</title>
+<style>html,body{margin:0;width:100%;height:100%;min-height:100dvh;background:#000;color:#000;overflow:hidden;overscroll-behavior:none;touch-action:manipulation;color-scheme:dark}</style>
+</head>
+<body aria-label="Tela de vibração. Se a vibração não começar automaticamente, toque em qualquer ponto. Feche a página para parar.">
+<script>
+'use strict';
+const patterns=[
+ [120,90,120,120,1000],
+ [950,150,950],
+ [1800],
+ [100,65,100,65,100,65,100,65,100],
+ [1100,130,180],
+ [150,75,320,75,700,90,1000],
+ [400,80,140,70,650,100,200],
+ [65,50,65,50,700,100,900]
+];
+let running=false, leaving=false, timer=null, lock=null, pending=false, last=-1, nextChange=0;
+const available=typeof navigator.vibrate==='function';
+const randomDelay=()=>3000+Math.random()*7000;
+function vibrate(pattern){try{return available&&navigator.vibrate(pattern);}catch{return false;}}
+function clearStep(){clearTimeout(timer);timer=null;}
+function schedule(fn,ms){clearStep();timer=setTimeout(()=>{if(running&&!document.hidden&&!leaving)fn();},ms);}
+function continuous(){
+ if(!running||document.hidden||leaving)return;
+ const now=performance.now();
+ if(now>=nextChange){rhythm();return;}
+ const ms=Math.max(30,Math.min(900,nextChange-now));
+ if(!vibrate(Math.ceil(ms)+120)){pause();return;}
+ schedule(continuous,ms);
+}
+function rhythm(){
+ const options=patterns.map((_,i)=>i).filter(i=>i!==last);
+ last=options[Math.floor(Math.random()*options.length)];
+ const pattern=patterns[last].slice();
+ const duration=pattern.reduce((a,b)=>a+b,0);
+ pattern[pattern.length-1]+=120;
+ if(!vibrate(pattern)){pause();return;}
+ schedule(()=>{nextChange=performance.now()+randomDelay();continuous();},duration);
+}
+async function keepAwake(){
+ if(!running||leaving||document.hidden||!navigator.wakeLock||lock||pending)return;
+ pending=true;
+ try{
+  const current=await navigator.wakeLock.request('screen');
+  if(!running||leaving||document.hidden){await current.release();return;}
+  lock=current;
+  current.addEventListener('release',()=>{if(lock===current)lock=null;});
+ }catch{}finally{pending=false;}
+}
+async function release(){const current=lock;lock=null;if(current)try{await current.release();}catch{}}
+function start(){
+ if(running||leaving||document.hidden||!available)return;
+ // Browsers may require a real first touch; retry from a trusted user gesture.
+ if(navigator.userActivation&&!navigator.userActivation.hasBeenActive)return;
+ if(!vibrate(1000))return;
+ running=true;
+ nextChange=performance.now()+randomDelay();
+ continuous();keepAwake();
+}
+function pause(){
+ running=false;clearStep();vibrate(0);release();
+}
+document.addEventListener('pointerup',()=>{start();keepAwake();},{passive:true});
+document.addEventListener('click',()=>{start();keepAwake();},{passive:true});
+document.addEventListener('keydown',()=>{start();keepAwake();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();else start();});
+window.addEventListener('pagehide',()=>{leaving=true;pause();});
+window.addEventListener('pageshow',()=>{leaving=false;start();});
+start();
+</script>
+</body>
+</html>
